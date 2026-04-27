@@ -1,0 +1,4 @@
+data/
+pyproject.toml
+*.csv
+dataset.csv
