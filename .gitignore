@@ -2,4 +2,4 @@ data/
 pyproject.toml
 *.csv
 dataset.csv
-*venv
+.venv
