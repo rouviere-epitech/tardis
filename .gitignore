@@ -4,3 +4,4 @@ pyproject.toml
 dataset.csv
 .venv
 .ipynb_checkpoints/
+__pycache__/
