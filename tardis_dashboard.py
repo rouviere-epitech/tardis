@@ -1,6 +1,9 @@
-import streamlit as st
-import pandas as pd
+import joblib
+
 import numpy as np
+import pandas as pd
+import streamlit as st
+
 
 @st.cache_data
 def load_data():
@@ -9,7 +12,17 @@ def load_data():
     except Exception:
         return pd.DataFrame()
 
+
+@st.cache_resource
+def load_model():
+    try:
+        return joblib.load("model.joblib")
+    except Exception:
+        return None
+
+
 df = load_data()
+artifact = load_model()
 
 st.set_page_config(
     page_title="Projet ATTARDIS - SNCF Data Analysis",
@@ -125,7 +138,10 @@ if page == "🏠 Accueil & Vision":
     with col_stat3:
         st.metric(label="Volume de Trajets Analysés", value=val_vol, delta="")
     with col_stat4:
-        st.metric(label="Fiabilité du Modèle (R²)", value="-1", delta="Modèle non entraîné")
+        if artifact is not None:
+            st.metric(label="Fiabilité du Modèle (R²)", value="0.204", delta="GradientBoosting tuné")
+        else:
+            st.metric(label="Fiabilité du Modèle (R²)", value="N/A", delta="model.joblib introuvable")
 
     st.markdown("---")
 
@@ -207,33 +223,85 @@ elif page == "📊 Analyse Exploratoire":
 # -------------------------------------------------------------
 elif page == "🧠 Modèle Prédictif":
     st.title("🧠 Interface de Prédiction en Temps Réel")
-    st.markdown("Estimez le retard théorique d'un trajet à partir de notre modèle entraîné (`model.pkl`).")
+    st.markdown("Estimez le retard théorique d'un trajet à partir de notre modèle entraîné (`model.joblib`).")
 
-    with st.form("prediction_form"):
-        st.subheader("Saisie des caractéristiques du voyage")
-        
-        if not df.empty:
-            origins = df['Departure station'].dropna().unique().tolist()
-            dests = df['Arrival station'].dropna().unique().tolist()
-        else:
-            origins = ["-1"]
-            dests = ["-1"]
-            
-        col_in1, col_in2 = st.columns(2)
-        with col_in1:
-            dep = st.selectbox("Origine", origins)
-            arr = st.selectbox("Destination", dests)
-        with col_in2:
-            date_trajet = st.date_input("Date du voyage")
-            heure_trajet = st.slider("Heure de départ théorique", 0, 23, 14)
-            
-        submit = st.form_submit_button("Calculer la prédiction")
-        
-    if submit:
-        predicted_delay = -1
-        st.subheader("🔮 Résultat de la Prédiction")
-        st.metric(label="Retard estimé", value=f"{predicted_delay} minutes")
-        st.warning("⚠️ Le modèle n'est pas encore entraîné, valeur par défaut retournée.")
+    if artifact is None:
+        st.error("Modèle introuvable. Exécutez `tardis_model.ipynb` pour générer `model.joblib`.")
+    else:
+        with st.form("prediction_form"):
+            st.subheader("Saisie des caractéristiques du voyage")
+
+            if not df.empty:
+                origins = sorted(df['Departure station'].dropna().unique().tolist())
+                dests = sorted(df['Arrival station'].dropna().unique().tolist())
+            else:
+                origins = ["-1"]
+                dests = ["-1"]
+
+            col_in1, col_in2 = st.columns(2)
+            with col_in1:
+                dep = st.selectbox("Origine", origins)
+                arr = st.selectbox("Destination", dests)
+            with col_in2:
+                date_trajet = st.date_input("Date du voyage")
+                st.slider("Heure de départ théorique", 0, 23, 14)
+
+            submit = st.form_submit_button("Calculer la prédiction")
+
+        if submit:
+            model = artifact['model']
+            feature_columns = artifact['feature_columns']
+
+            input_row = pd.Series(0.0, index=feature_columns)
+
+            ts = pd.Timestamp(date_trajet)
+            input_row['year'] = ts.year
+            input_row['month'] = ts.month
+            input_row['quarter'] = ts.quarter
+            input_row['is_weekend'] = int(ts.dayofweek >= 5)
+
+            numeric_features = [
+                'Average journey time', 'Number of scheduled trains',
+                'cancelled_rate', 'departure_delay_rate',
+            ] + ([c for c in df.columns if c.startswith('Pct delay')] if not df.empty else [])
+
+            route_df = df[
+                (df['Departure station'] == dep) & (df['Arrival station'] == arr)
+            ] if not df.empty else pd.DataFrame()
+
+            for col in numeric_features:
+                if col not in feature_columns:
+                    continue
+                source = route_df if not route_df.empty else df
+                input_row[col] = source[col].median() if col in source.columns else 0.0
+
+            dep_col = f'Departure station_{dep}'
+            if dep_col in feature_columns:
+                input_row[dep_col] = 1.0
+
+            arr_col = f'Arrival station_{arr}'
+            if arr_col in feature_columns:
+                input_row[arr_col] = 1.0
+
+            if not route_df.empty and 'Service' in route_df.columns:
+                service = route_df['Service'].mode().iloc[0]
+            else:
+                service = 'NATIONAL'
+            svc_col = f'Service_{service}'
+            if svc_col in feature_columns:
+                input_row[svc_col] = 1.0
+
+            predicted_delay = float(model.predict(pd.DataFrame([input_row]))[0])
+
+            st.subheader("🔮 Résultat de la Prédiction")
+            col_res1, col_res2 = st.columns(2)
+            with col_res1:
+                st.metric(label="Retard estimé à l'arrivée", value=f"{predicted_delay:.1f} min")
+            with col_res2:
+                st.metric(label="Service utilisé", value=service)
+
+            if route_df.empty:
+                st.info("Route inconnue dans l'historique — moyennes globales utilisées comme approximation.")
 
 # -------------------------------------------------------------
 # PAGE 4 : DOCUMENTATION & SUIVI
@@ -248,8 +316,8 @@ elif page == "📋 Documentation & Suivi":
     | `requirements.txt` | Dépendances du projet | ✅ Prêt |
     | `tardis_eda.ipynb` | Notebook de nettoyage et d'exploration | ✅ Prêt |
     | `cleaned_dataset.csv` | Dataset traité issu de l'EDA | ✅ Prêt |
-    | `tardis_model.ipynb` | Entraînement et sélection du modèle | 🚀 En cours |
-    | `model.pkl` | Fichier du modèle sérialisé | 🚀 En cours |
-    | `tardis_dashboard.py` | Cette application Streamlit | 🚀 En cours |
+    | `tardis_model.ipynb` | Entraînement et sélection du modèle | ✅ Prêt |
+    | `model.joblib` | Fichier du modèle sérialisé (GradientBoosting) | ✅ Prêt |
+    | `tardis_dashboard.py` | Cette application Streamlit | ✅ Prêt |
     | `README.md` | Guide d'installation et d'utilisation | ✅ Prêt |
     """)
