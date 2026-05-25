@@ -1,3 +1,5 @@
+# Prompt templates are intentionally strict: the model must only use provided
+# statistics and return traveler-facing advice instead of operational claims.
 INSIGHT_PROMPT_TEMPLATE = """
 You are a travel assistant for SNCF passengers.
 Use only the statistics provided below.

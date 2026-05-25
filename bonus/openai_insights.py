@@ -7,10 +7,12 @@ from bonus.prompt import GLOBAL_INSIGHT_PROMPT_TEMPLATE, INSIGHT_PROMPT_TEMPLATE
 
 
 def has_openai_key() -> bool:
+    """Return True when the OpenAI API key is available in the environment."""
     return bool(os.getenv("OPENAI_API_KEY"))
 
 
 def build_route_fallback(route_stats: dict[str, float | int | str]) -> str:
+    """Create a deterministic route summary when the API is unavailable."""
     return (
         "AI insight unavailable: OPENAI_API_KEY is missing or the OpenAI API "
         "could not be reached.\n\n"
@@ -30,6 +32,7 @@ def build_route_fallback(route_stats: dict[str, float | int | str]) -> str:
 
 
 def build_global_fallback(global_stats: dict[str, object]) -> str:
+    """Create a deterministic network summary when the API is unavailable."""
     top_routes = global_stats.get("top_delayed_routes", [])
     top_route = top_routes[0]["route"] if top_routes else "N/A"
     punctuality_rate = global_stats["punctuality_rate_under_5_min"]
@@ -51,6 +54,7 @@ def build_global_fallback(global_stats: dict[str, object]) -> str:
 
 
 def generate_travel_advice(route_stats: dict[str, float | int | str]) -> str:
+    """Generate passenger advice for one route, with a local fallback."""
     if not has_openai_key():
         return build_route_fallback(route_stats)
 
@@ -65,10 +69,12 @@ def generate_travel_advice(route_stats: dict[str, float | int | str]) -> str:
         )
         return response.output_text
     except OpenAIError:
+        # Keep the dashboard usable during network, quota or authentication issues.
         return build_route_fallback(route_stats)
 
 
 def generate_global_advice(global_stats: dict[str, object]) -> str:
+    """Generate passenger advice for the whole network, with a local fallback."""
     if not has_openai_key():
         return build_global_fallback(global_stats)
 
@@ -83,4 +89,5 @@ def generate_global_advice(global_stats: dict[str, object]) -> str:
         )
         return response.output_text
     except OpenAIError:
+        # The fallback mirrors the prompt structure without inventing new numbers.
         return build_global_fallback(global_stats)

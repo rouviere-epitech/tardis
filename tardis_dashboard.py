@@ -5,6 +5,7 @@ import streamlit as st
 
 @st.cache_data
 def load_data():
+    """Load the cleaned dataset produced by tardis_eda.ipynb."""
     try:
         return pd.read_csv("cleaned_dataset.csv")
     except Exception:
@@ -13,6 +14,7 @@ def load_data():
 
 @st.cache_resource
 def load_model():
+    """Load the trained model artifact produced by tardis_model.ipynb."""
     try:
         return joblib.load("model.joblib")
     except Exception:
@@ -22,6 +24,7 @@ def load_model():
 df = load_data()
 artifact = load_model()
 
+# Streamlit configuration must be declared before building the page content.
 st.set_page_config(
     page_title="Projet ATTARDIS - SNCF Data Analysis",
     page_icon="🚄",
@@ -129,6 +132,7 @@ if page == "🏠 Accueil & Vision":
     st.markdown("### 📊 Indicateurs Clés de Performance (Réseau Global)")
 
     if not df.empty:
+        # Punctuality is computed from operated trains, not from cancelled trains.
         total_scheduled = int(df["Number of scheduled trains"].sum())
         total_cancelled = int(df["Number of cancelled trains"].sum())
         total_run = total_scheduled - total_cancelled
@@ -155,6 +159,7 @@ if page == "🏠 Accueil & Vision":
         st.metric(label="Volume de Trajets Analysés", value=val_vol, delta="")
     with col_stat4:
         if artifact is not None:
+            # The model notebook stores the final regression metrics in the artifact.
             metrics = artifact.get("metrics", {})
             r2 = metrics.get("R2")
             r2_value = f"{r2:.3f}" if r2 is not None else "N/A"
@@ -306,6 +311,8 @@ elif page == "🧠 Modèle Prédictif":
         if submit:
             model = artifact["model"]
             feature_columns = artifact["feature_columns"]
+            # Start from a zero-filled row with the exact same columns and order
+            # as the training matrix saved in model.joblib.
             input_row = pd.Series(0.0, index=feature_columns)
 
             ts = pd.Timestamp(date_trajet)
@@ -331,6 +338,8 @@ elif page == "🧠 Modèle Prédictif":
                 else pd.DataFrame()
             )
 
+            # For route-level numeric features, prefer the historical median of
+            # the selected route; fall back to the global median for unknown routes.
             for col in numeric_features:
                 if col not in feature_columns:
                     continue
@@ -341,6 +350,8 @@ elif page == "🧠 Modèle Prédictif":
             if dep_col in feature_columns:
                 input_row[dep_col] = 1.0
 
+            # One-hot encoded categorical inputs must match the dummy names
+            # generated in tardis_model.ipynb.
             arr_col = f"Arrival station_{arr}"
             if arr_col in feature_columns:
                 input_row[arr_col] = 1.0
