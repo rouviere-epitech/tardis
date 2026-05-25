@@ -155,9 +155,12 @@ if page == "🏠 Accueil & Vision":
         st.metric(label="Volume de Trajets Analysés", value=val_vol, delta="")
     with col_stat4:
         if artifact is not None:
+            metrics = artifact.get("metrics", {})
+            r2 = metrics.get("R2")
+            r2_value = f"{r2:.3f}" if r2 is not None else "N/A"
             st.metric(
                 label="Fiabilité du Modèle (R²)",
-                value="0.285",
+                value=r2_value,
                 delta="GradientBoosting tuné",
             )
         else:
