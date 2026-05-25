@@ -139,7 +139,7 @@ if page == "🏠 Accueil & Vision":
         st.metric(label="Volume de Trajets Analysés", value=val_vol, delta="")
     with col_stat4:
         if artifact is not None:
-            st.metric(label="Fiabilité du Modèle (R²)", value="0.204", delta="GradientBoosting tuné")
+            st.metric(label="Fiabilité du Modèle (R²)", value="0.285", delta="GradientBoosting tuné")
         else:
             st.metric(label="Fiabilité du Modèle (R²)", value="N/A", delta="model.joblib introuvable")
 
