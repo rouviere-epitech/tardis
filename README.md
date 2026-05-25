@@ -53,13 +53,18 @@ Ce fichier nettoye est utilise par le notebook modele et par le dashboard.
    - charge `dataset.csv`
    - inspecte la structure, les valeurs manquantes et les doublons
    - convertit les types
-   - cree les features temporelles, les taux et les categories de retard
+   - borne les retards negatifs, cree les features mensuelles, les taux et les
+     categories de retard
+   - ajoute des indicateurs temporels adaptes au fichier mensuel
+     (`period_start_weekday`, `is_peak_travel_month`)
    - sauvegarde `cleaned_dataset.csv`
 
 2. Ouvrir et executer `tardis_model.ipynb`
    - charge `cleaned_dataset.csv`
-   - selectionne les features sans reutiliser directement la cible
+   - selectionne les features sans reutiliser directement la cible ni les causes
+     de retard connues apres coup
    - encode les variables categorielles
+   - utilise un split chronologique 80/20 pour tester sur les periodes recentes
    - compare une baseline, une regression lineaire et deux modeles a arbres
    - applique un tuning sur Gradient Boosting
    - sauvegarde `model.joblib`
@@ -73,8 +78,11 @@ streamlit run tardis_dashboard.py
 Le dashboard affiche :
 
 - un panneau de statistiques globales
-- une visualisation de distribution des retards
-- une interface de prediction chargeant `model.joblib`
+- une visualisation de distribution des retards avec filtres dynamiques
+- une evolution mensuelle, une heatmap de correlations et une interface de
+  prediction chargeant `model.joblib`
+- un export CSV des donnees filtrees et une comparaison de deux scenarios de
+  prediction
 - une page de documentation projet
 
 ## Bonus IA
@@ -153,7 +161,14 @@ ruff check .
 - La cible de prediction est `Average delay of all trains at arrival`.
 - Les variables textuelles comme les gares et le service sont encodees en
   one-hot encoding avant l'entrainement.
+- Le modele principal reste volontairement simple : il utilise la periode
+  mensuelle, les gares, le service, des indicateurs de mois/debut de periode, le
+  temps de trajet moyen et le volume de trains prevus. Les causes de retard et
+  les taux calcules apres observation ne sont pas utilises comme entrees de
+  prediction.
 - Les performances sont comparees avec RMSE, MAE et R2.
+- Le test set correspond aux periodes les plus recentes du dataset, afin de
+  simuler une prediction future plus realiste qu'un split aleatoire.
 - Le dashboard reconstruit le meme vecteur de features que celui utilise a
   l'entrainement grace a la liste `feature_columns` sauvegardee dans
   `model.joblib`.
