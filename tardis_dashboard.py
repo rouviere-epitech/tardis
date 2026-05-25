@@ -1,28 +1,38 @@
+import os
+from pathlib import Path
+
+os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
+
 import joblib
+import matplotlib.pyplot as plt
 import pandas as pd
+import seaborn as sns
 import streamlit as st
+
+BASE_DIR = Path(__file__).resolve().parent
+DATASET_PATH = BASE_DIR / "cleaned_dataset.csv"
+MODEL_PATH = BASE_DIR / "model.joblib"
 
 
 @st.cache_data
 def load_data():
     """Load the cleaned dataset produced by tardis_eda.ipynb."""
     try:
-        return pd.read_csv("cleaned_dataset.csv")
-    except Exception:
-        return pd.DataFrame()
+        df = pd.read_csv(DATASET_PATH)
+        df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
+        return df, None
+    except Exception as exc:
+        return pd.DataFrame(), str(exc)
 
 
 @st.cache_resource
 def load_model():
     """Load the trained model artifact produced by tardis_model.ipynb."""
     try:
-        return joblib.load("model.joblib")
-    except Exception:
-        return None
+        return joblib.load(MODEL_PATH), None
+    except Exception as exc:
+        return None, str(exc)
 
-
-df = load_data()
-artifact = load_model()
 
 # Streamlit configuration must be declared before building the page content.
 st.set_page_config(
@@ -86,6 +96,13 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+df, data_error = load_data()
+artifact, model_error = load_model()
+if data_error:
+    st.error(f"Impossible de charger `cleaned_dataset.csv` : {data_error}")
+elif df.empty:
+    st.error("`cleaned_dataset.csv` est vide.")
+
 st.sidebar.image(
     "https://upload.wikimedia.org/wikipedia/fr/a/a1/Logo_SNCF_%282011%29.svg", width=100
 )
@@ -146,9 +163,9 @@ if page == "🏠 Accueil & Vision":
         val_delay = f"{avg_delay:.1f} min"
         val_vol = f"{total_scheduled / 1e6:.2f}M"
     else:
-        val_punct = "-1"
-        val_delay = "-1"
-        val_vol = "-1"
+        val_punct = "N/A"
+        val_delay = "N/A"
+        val_vol = "N/A"
 
     col_stat1, col_stat2, col_stat3, col_stat4 = st.columns(4)
     with col_stat1:
@@ -188,8 +205,8 @@ if page == "🏠 Accueil & Vision":
                 <div class="feature-title">Exploration Globale</div>
                 <div class="feature-text">
                     Visualisez la distribution des retards, comparez les
-                    gares les plus critiques et analysez l'impact des heures
-                    de pointe sur la régularité du trafic.
+                    gares les plus critiques et analysez les tendances
+                    mensuelles de régularité du trafic.
                 </div>
             </div>
         """,
@@ -204,7 +221,7 @@ if page == "🏠 Accueil & Vision":
                 <div class="feature-title">Intelligence Prédictive</div>
                 <div class="feature-text">
                     Saisissez les caractéristiques d'un trajet (origine,
-                    destination, horaire, type de train) et laissez nos
+                    destination, période, type de service) et laissez nos
                     algorithmes de Machine Learning estimer instantanément
                     le retard potentiel.
                 </div>
@@ -218,11 +235,10 @@ if page == "🏠 Accueil & Vision":
             """
             <div class="feature-card">
                 <div class="feature-icon">⏱️</div>
-                <div class="feature-title">Explications en Temps Réel</div>
+                <div class="feature-title">Explications du Modèle</div>
                 <div class="feature-text">
-                    Comprenez quels facteurs (météo, jour de la semaine,
-                    encombrement de la ligne) influencent le plus la
-                    prédiction grâce aux fonctionnalités d'explicabilité
+                    Comprenez quelles variables historiques du trajet
+                    influencent le plus la prédiction grâce aux importances
                     du modèle.
                 </div>
             </div>
@@ -247,36 +263,123 @@ elif page == "📊 Analyse Exploratoire":
     )
 
     st.subheader("🎛️ Filtres Réseau")
-    c1, c2 = st.columns(2)
+    c1, c2, c3, c4 = st.columns(4)
 
     if not df.empty:
-        gares = df["Departure station"].dropna().unique().tolist()
-        services = df["Service"].dropna().unique().tolist()
+        gares = sorted(df["Departure station"].dropna().unique().tolist())
+        services = sorted(df["Service"].dropna().unique().tolist())
+        routes = sorted(df["route"].dropna().unique().tolist())
+        years = sorted(df["Date"].dt.year.dropna().astype(int).unique().tolist())
     else:
-        gares = ["-1"]
-        services = ["-1"]
+        gares = []
+        services = []
+        routes = []
+        years = []
 
     with c1:
-        gare_dep = st.selectbox("Gare de départ", gares)
+        gare_dep = st.selectbox("Gare de départ", ["Toutes"] + gares)
     with c2:
         type_train = st.multiselect(
-            "Type de Train", services, default=services[:1] if services else None
+            "Type de train", services, default=services if services else []
         )
+    with c3:
+        route = st.selectbox("Liaison", ["Toutes"] + routes)
+    with c4:
+        year = st.selectbox("Année", ["Toutes"] + [str(value) for value in years])
+
+    filtered_df = df.copy()
+    if not filtered_df.empty and gare_dep != "Toutes":
+        filtered_df = filtered_df[filtered_df["Departure station"] == gare_dep]
+    if not filtered_df.empty and type_train:
+        filtered_df = filtered_df[filtered_df["Service"].isin(type_train)]
+    if not filtered_df.empty and route != "Toutes":
+        filtered_df = filtered_df[filtered_df["route"] == route]
+    if not filtered_df.empty and year != "Toutes":
+        filtered_df = filtered_df[filtered_df["Date"].dt.year == int(year)]
 
     st.subheader("📈 Distribution des retards")
-    if not df.empty and "Average delay of all trains at arrival" in df.columns:
-        chart_data = df["Average delay of all trains at arrival"].dropna()
-        st.bar_chart(chart_data.value_counts(bins=30).sort_index())
+    if (
+        not filtered_df.empty
+        and "Average delay of all trains at arrival" in filtered_df.columns
+    ):
+        chart_data = filtered_df["Average delay of all trains at arrival"].dropna()
+        histogram = chart_data.value_counts(bins=30).sort_index().reset_index()
+        histogram.columns = ["Retard moyen", "Observations"]
+        histogram["Retard moyen"] = histogram["Retard moyen"].astype(str)
+        st.bar_chart(histogram, x="Retard moyen", y="Observations")
     else:
-        chart_data = pd.DataFrame([-1], columns=["Retard (minutes)"])
-        st.bar_chart(chart_data)
+        st.warning("Aucune donnée disponible pour les filtres sélectionnés.")
     st.caption("Graphique affichant la fréquence et la durée des retards constatés.")
+
+    if not filtered_df.empty:
+        st.download_button(
+            "Exporter les données filtrées",
+            filtered_df.to_csv(index=False).encode("utf-8"),
+            file_name="tardis_filtered_data.csv",
+            mime="text/csv",
+        )
+
+        station_summary = (
+            filtered_df.groupby("Arrival station")[
+                "Average delay of all trains at arrival"
+            ]
+            .mean()
+            .sort_values(ascending=False)
+            .head(10)
+            .reset_index()
+        )
+        st.subheader("🏁 Gares d'arrivée les plus sensibles")
+        st.bar_chart(
+            station_summary,
+            x="Arrival station",
+            y="Average delay of all trains at arrival",
+        )
+
+        monthly_delay = (
+            filtered_df.assign(
+                year_month=filtered_df["Date"].dt.to_period("M").astype(str)
+            )
+            .groupby("year_month", as_index=False)[
+                "Average delay of all trains at arrival"
+            ]
+            .mean()
+            .sort_values("year_month")
+        )
+        st.subheader("📅 Évolution mensuelle du retard moyen")
+        st.line_chart(
+            monthly_delay,
+            x="year_month",
+            y="Average delay of all trains at arrival",
+        )
+
+        numeric_columns = [
+            "Average journey time",
+            "Number of scheduled trains",
+            "Number of cancelled trains",
+            "Number of trains delayed at departure",
+            "Number of trains delayed at arrival",
+            "Average delay of all trains at arrival",
+            "cancelled_rate",
+            "arrival_delay_rate",
+            "departure_delay_rate",
+        ]
+        available_numeric = [col for col in numeric_columns if col in filtered_df]
+        if len(filtered_df) > 1 and len(available_numeric) > 1:
+            st.subheader("🔗 Corrélations principales")
+            fig, ax = plt.subplots(figsize=(9, 5))
+            sns.heatmap(
+                filtered_df[available_numeric].corr(),
+                cmap="coolwarm",
+                center=0,
+                ax=ax,
+            )
+            st.pyplot(fig)
 
 # -------------------------------------------------------------
 # PAGE 3 : MODÈLE PRÉDICTIF
 # -------------------------------------------------------------
 elif page == "🧠 Modèle Prédictif":
-    st.title("🧠 Interface de Prédiction en Temps Réel")
+    st.title("🧠 Interface de Prédiction Historique")
     st.markdown(
         "Estimez le retard théorique d'un trajet à partir de notre modèle "
         "entraîné (`model.joblib`)."
@@ -285,7 +388,7 @@ elif page == "🧠 Modèle Prédictif":
     if artifact is None:
         st.error(
             "Modèle introuvable. Exécutez `tardis_model.ipynb` pour générer "
-            "`model.joblib`."
+            f"`model.joblib`. Détail : {model_error or 'artefact non disponible'}"
         )
     else:
         with st.form("prediction_form"):
@@ -294,87 +397,130 @@ elif page == "🧠 Modèle Prédictif":
             if not df.empty:
                 origins = sorted(df["Departure station"].dropna().unique().tolist())
                 dests = sorted(df["Arrival station"].dropna().unique().tolist())
+                services = sorted(df["Service"].dropna().unique().tolist())
             else:
                 origins = ["-1"]
                 dests = ["-1"]
+                services = ["NATIONAL"]
 
             col_in1, col_in2 = st.columns(2)
             with col_in1:
                 dep = st.selectbox("Origine", origins)
-                arr = st.selectbox("Destination", dests)
+                available_dests = (
+                    sorted(
+                        df.loc[df["Departure station"] == dep, "Arrival station"]
+                        .dropna()
+                        .unique()
+                        .tolist()
+                    )
+                    if not df.empty
+                    else dests
+                )
+                arr = st.selectbox("Destination", available_dests or dests)
             with col_in2:
                 date_trajet = st.date_input("Date du voyage")
-                st.slider("Heure de départ théorique", 0, 23, 14)
+                date_comparaison = st.date_input(
+                    "Date de comparaison", value=date_trajet
+                )
+                available_services = (
+                    sorted(
+                        df.loc[
+                            (df["Departure station"] == dep)
+                            & (df["Arrival station"] == arr),
+                            "Service",
+                        ]
+                        .dropna()
+                        .unique()
+                        .tolist()
+                    )
+                    if not df.empty
+                    else services
+                )
+                service = st.selectbox("Service", available_services or services)
 
             submit = st.form_submit_button("Calculer la prédiction")
 
         if submit:
             model = artifact["model"]
             feature_columns = artifact["feature_columns"]
-            # Start from a zero-filled row with the exact same columns and order
-            # as the training matrix saved in model.joblib.
-            input_row = pd.Series(0.0, index=feature_columns)
-
-            ts = pd.Timestamp(date_trajet)
-            input_row["year"] = ts.year
-            input_row["month"] = ts.month
-            input_row["quarter"] = ts.quarter
-            input_row["is_weekend"] = int(ts.dayofweek >= 5)
 
             numeric_features = [
                 "Average journey time",
                 "Number of scheduled trains",
-                "cancelled_rate",
-                "departure_delay_rate",
             ]
-            if not df.empty:
-                numeric_features += [
-                    col for col in df.columns if col.startswith("Pct delay")
-                ]
 
             route_df = (
-                df[(df["Departure station"] == dep) & (df["Arrival station"] == arr)]
+                df[
+                    (df["Departure station"] == dep)
+                    & (df["Arrival station"] == arr)
+                    & (df["Service"] == service)
+                ]
                 if not df.empty
                 else pd.DataFrame()
             )
+            if route_df.empty and not df.empty:
+                route_df = df[
+                    (df["Departure station"] == dep) & (df["Arrival station"] == arr)
+                ]
 
-            # For route-level numeric features, prefer the historical median of
-            # the selected route; fall back to the global median for unknown routes.
-            for col in numeric_features:
-                if col not in feature_columns:
-                    continue
-                source = route_df if not route_df.empty else df
-                input_row[col] = source[col].median() if col in source.columns else 0.0
+            def predict_for_date(date_value):
+                # Start from a zero-filled row with the exact same columns and
+                # order as the training matrix saved in model.joblib.
+                input_row = pd.Series(0.0, index=feature_columns)
+                ts = pd.Timestamp(date_value)
+                period_start = pd.Timestamp(year=ts.year, month=ts.month, day=1)
+                input_row["year"] = ts.year
+                input_row["month"] = ts.month
+                input_row["quarter"] = ts.quarter
+                if "period_start_weekday" in feature_columns:
+                    input_row["period_start_weekday"] = period_start.dayofweek
+                if "is_peak_travel_month" in feature_columns:
+                    input_row["is_peak_travel_month"] = int(ts.month in [7, 8, 12])
 
-            dep_col = f"Departure station_{dep}"
-            if dep_col in feature_columns:
-                input_row[dep_col] = 1.0
+                # For route-level numeric features, prefer the historical median of
+                # the selected route; fall back to the global median for unknown routes.
+                for col in numeric_features:
+                    if col not in feature_columns:
+                        continue
+                    source = route_df if not route_df.empty else df
+                    input_row[col] = (
+                        source[col].median() if col in source.columns else 0.0
+                    )
 
-            # One-hot encoded categorical inputs must match the dummy names
-            # generated in tardis_model.ipynb.
-            arr_col = f"Arrival station_{arr}"
-            if arr_col in feature_columns:
-                input_row[arr_col] = 1.0
+                dep_col = f"Departure station_{dep}"
+                if dep_col in feature_columns:
+                    input_row[dep_col] = 1.0
 
-            if not route_df.empty and "Service" in route_df.columns:
-                service = route_df["Service"].mode().iloc[0]
-            else:
-                service = "NATIONAL"
+                # One-hot encoded categorical inputs must match the dummy names
+                # generated in tardis_model.ipynb.
+                arr_col = f"Arrival station_{arr}"
+                if arr_col in feature_columns:
+                    input_row[arr_col] = 1.0
 
-            svc_col = f"Service_{service}"
-            if svc_col in feature_columns:
-                input_row[svc_col] = 1.0
+                svc_col = f"Service_{service}"
+                if svc_col in feature_columns:
+                    input_row[svc_col] = 1.0
 
-            predicted_delay = float(model.predict(pd.DataFrame([input_row]))[0])
+                return float(model.predict(pd.DataFrame([input_row]))[0])
+
+            predicted_delay = predict_for_date(date_trajet)
+            comparison_delay = predict_for_date(date_comparaison)
 
             st.subheader("🔮 Résultat de la Prédiction")
-            col_res1, col_res2 = st.columns(2)
+            col_res1, col_res2, col_res3 = st.columns(3)
             with col_res1:
                 st.metric(
                     label="Retard estimé à l'arrivée",
                     value=f"{predicted_delay:.1f} min",
                 )
             with col_res2:
+                delta = comparison_delay - predicted_delay
+                st.metric(
+                    label="Scénario comparatif",
+                    value=f"{comparison_delay:.1f} min",
+                    delta=f"{delta:+.1f} min",
+                )
+            with col_res3:
                 st.metric(label="Service utilisé", value=service)
 
             if route_df.empty:
@@ -382,6 +528,20 @@ elif page == "🧠 Modèle Prédictif":
                     "Route inconnue dans l'historique — moyennes globales "
                     "utilisées comme approximation."
                 )
+
+            if hasattr(model, "feature_importances_"):
+                importance_df = (
+                    pd.DataFrame(
+                        {
+                            "Feature": feature_columns,
+                            "Importance": model.feature_importances_,
+                        }
+                    )
+                    .sort_values("Importance", ascending=False)
+                    .head(10)
+                )
+                st.subheader("Facteurs les plus utilisés par le modèle")
+                st.bar_chart(importance_df, x="Feature", y="Importance")
 
 # -------------------------------------------------------------
 # PAGE 4 : DOCUMENTATION & SUIVI

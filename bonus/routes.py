@@ -18,6 +18,14 @@ def select_route(df: pd.DataFrame, min_rows: int = 20) -> str:
         .query("rows >= @min_rows")
         .sort_values("average_delay", ascending=False)
     )
+    if route_summary.empty:
+        route_summary = (
+            df.groupby("route")
+            .agg(rows=(TARGET_COL, "size"), average_delay=(TARGET_COL, "mean"))
+            .sort_values("average_delay", ascending=False)
+        )
+    if route_summary.empty:
+        raise ValueError("No route is available for the selected period.")
     return str(route_summary.index[0])
 
 
