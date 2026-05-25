@@ -86,9 +86,9 @@ def show_global_ai_section(ai_df: pd.DataFrame) -> None:
         st.subheader("Gares de départ les plus sensibles")
         st.dataframe(top_stations, hide_index=True, use_container_width=True)
 
-    if st.button("Générer une synthèse IA globale"):
-        with st.spinner("Analyse IA en cours..."):
-            st.markdown(get_global_advice(stats))
+    st.subheader("Synthèse IA globale")
+    with st.spinner("Analyse IA en cours..."):
+        st.markdown(get_global_advice(stats))
 
 
 def show_route_ai_section(ai_df: pd.DataFrame) -> None:
@@ -117,9 +117,9 @@ def show_route_ai_section(ai_df: pd.DataFrame) -> None:
     )
     st.line_chart(monthly_route, x="month", y=TARGET_COL)
 
-    if st.button("Générer le conseil IA pour cette liaison"):
-        with st.spinner("Conseil IA en cours..."):
-            st.markdown(get_route_advice(route_stats))
+    st.subheader("Conseil IA pour cette liaison")
+    with st.spinner("Conseil IA en cours..."):
+        st.markdown(get_route_advice(route_stats))
 
 
 df = load_data()
