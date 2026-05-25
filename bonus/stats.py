@@ -4,6 +4,7 @@ from bonus.config import TARGET_COL
 
 
 def build_route_stats(df: pd.DataFrame, route: str) -> dict[str, float | int | str]:
+    """Build compact route statistics used by the route AI prompt."""
     route_df = df[df["route"] == route]
     if route_df.empty:
         raise ValueError(f"No data found for route '{route}'.")
@@ -11,6 +12,7 @@ def build_route_stats(df: pd.DataFrame, route: str) -> dict[str, float | int | s
     global_average_delay = float(df[TARGET_COL].mean())
     route_average_delay = float(route_df[TARGET_COL].mean())
 
+    # Risk level is relative to the filtered period, not an absolute SNCF label.
     if route_average_delay > global_average_delay * 1.5:
         risk_level = "high"
     elif route_average_delay > global_average_delay:
@@ -37,6 +39,8 @@ def build_route_stats(df: pd.DataFrame, route: str) -> dict[str, float | int | s
 
 
 def build_global_stats(df: pd.DataFrame) -> dict[str, object]:
+    """Build network-level statistics used by the global AI prompt."""
+    # Minimum row thresholds avoid highlighting routes/stations from tiny samples.
     top_routes = (
         df.groupby("route")
         .agg(rows=(TARGET_COL, "size"), average_delay=(TARGET_COL, "mean"))
